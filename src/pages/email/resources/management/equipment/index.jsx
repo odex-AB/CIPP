@@ -2,6 +2,7 @@ import { Layout as DashboardLayout } from "../../../../../layouts/index";
 import { CippIcons } from "../../../../../utils/icon-registry"
 import { CippTablePage } from "../../../../../components/CippComponents/CippTablePage.jsx";
 import { CippAddEquipmentDrawer } from "../../../../../components/CippComponents/CippAddEquipmentDrawer";
+import { CippBulkEquipmentDrawer } from "../../../../../components/CippComponents/CippBulkEquipmentDrawer";
 
 const Page = () => {
   const pageTitle = "Equipment";
@@ -19,10 +20,12 @@ const Page = () => {
       condition: (row) => !row.IsDirSynced,
     },
     {
-      label: "Edit permissions",
+      label: "Exchange Settings",
       link: "/identity/administration/users/user/exchange?userId=[ExternalDirectoryObjectId]",
-      color: "info",
-      icon: <CippIcons.Key />,
+      pinned: true,
+      multiPost: false,
+      color: "success",
+      icon: <CippIcons.Mail />,
     },
     {
       label: "Block Sign In",
@@ -69,7 +72,12 @@ const Page = () => {
       apiUrl="/api/ListEquipment"
       actions={actions}
       simpleColumns={simpleColumns}
-      cardButton={<CippAddEquipmentDrawer requiredPermissions={cardButtonPermissions} />}
+      cardButton={
+        <>
+          <CippAddEquipmentDrawer requiredPermissions={cardButtonPermissions} />
+          <CippBulkEquipmentDrawer requiredPermissions={cardButtonPermissions} />
+        </>
+      }
     />
   );
 };

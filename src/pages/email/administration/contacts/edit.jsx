@@ -136,7 +136,7 @@ const EditContact = () => {
   return (
     <CippFormPage
       formControl={formControl}
-      queryKey={`ListContacts-${id}`}
+      queryKey={[`ListContacts-${id}`, "Contacts*"]}
       title={contact?.displayName ? `Contact: ${contact.displayName}` : "Contact"}
       backButtonTitle="Contacts Overview"
       formPageType="Edit"
@@ -299,6 +299,6 @@ const EditContact = () => {
   );
 };
 
-EditContact.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+EditContact.getLayout = (page) => <DashboardLayout usesTenant={false}>{page}</DashboardLayout>;
 
 export default EditContact;

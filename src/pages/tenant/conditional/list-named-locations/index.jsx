@@ -4,9 +4,12 @@ import { CippTablePage } from "../../../../components/CippComponents/CippTablePa
 import { Button } from "@mui/material";
 import Link from "next/link";
 import countryList from "../../../../data/countryList.json";
+import { useSettings } from "../../../../hooks/use-settings";
+import { isMultiTenant } from "../../../../utils/tenant-selection";
 
 const Page = () => {
   const pageTitle = "Named Locations";
+  const multiTenant = isMultiTenant(useSettings().currentTenant);
 
   const actions = [
     {
@@ -232,6 +235,7 @@ const Page = () => {
       title={pageTitle}
       apiUrl="/api/ListNamedLocations"
       actions={actions}
+      filters={[{ filterName: "Unused", value: [{ id: "isUsed", value: "No" }], type: "column" }]}
       cardButton={
         <>
           <Button component={Link} href="list-named-locations/add" startIcon={<CippIcons.LocationOn />}>
@@ -240,16 +244,20 @@ const Page = () => {
         </>
       }
       simpleColumns={[
+        ...(multiTenant ? ["Tenant"] : []),
         "displayName",
         "includeUnknownCountriesAndRegions",
         "isTrusted",
         "rangeOrLocation",
+        "isUsed",
+        "usedByPolicies",
         "modifiedDateTime",
+        ...(multiTenant ? ["CacheTimestamp"] : []),
       ]}
     />
   );
 };
 
-Page.getLayout = (page) => <DashboardLayout allTenantsSupport={false}>{page}</DashboardLayout>;
+Page.getLayout = (page) => <DashboardLayout tenantGroupSupport={true} allTenantsSupport={true}>{page}</DashboardLayout>;
 
 export default Page;

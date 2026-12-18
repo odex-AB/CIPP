@@ -30,8 +30,8 @@ const AddContactTemplates = () => {
   return (
     <CippFormPage
       formControl={formControl}
-      queryKey="AddContactTemplates"
-      title="Add Contact Template"
+      queryKey="Contact Templates"
+      title="Contact Template"
       backButtonTitle="Contact Templates"
       postUrl="/api/AddContactTemplates"
       resetForm={true}
@@ -63,6 +63,6 @@ const AddContactTemplates = () => {
   );
 };
 
-AddContactTemplates.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>;
+AddContactTemplates.getLayout = (page) => <DashboardLayout usesTenant={false}>{page}</DashboardLayout>;
 
 export default AddContactTemplates;

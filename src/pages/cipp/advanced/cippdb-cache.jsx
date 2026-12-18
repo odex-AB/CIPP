@@ -8,6 +8,7 @@ import {
   Alert,
   Box,
   Button,
+  CircularProgress,
   Container,
   IconButton,
   InputAdornment,
@@ -37,6 +38,8 @@ import { CippApiResults } from '../../../components/CippComponents/CippApiResult
 import { CippHead } from '../../../components/CippComponents/CippHead'
 import { CippQueueTracker } from '../../../components/CippTable/CippQueueTracker'
 import cacheTypes from '../../../data/CIPPDBCacheTypes.json'
+import { CippIcons } from '../../../utils/icon-registry'
+import { isMultiTenant, tenantScope } from '../../../utils/tenant-selection'
 import {
   CACHE_CATEGORY_LABELS,
   CACHE_CATEGORY_OPTIONS,
@@ -73,6 +76,9 @@ const Page = () => {
   const formControl = useForm({ mode: 'onChange' })
   const emptyDialog = useDialog()
   const syncDialog = useDialog()
+  const refreshAllDialog = useDialog()
+  const [refreshAllQueueId, setRefreshAllQueueId] = useState(null)
+  const [refreshAllActive, setRefreshAllActive] = useState(false)
   const [selectedType, setSelectedType] = useState(null)
   const [tableData, setTableData] = useState([])
   const [categoryFilter, setCategoryFilter] = useState('All')
@@ -113,7 +119,7 @@ const Page = () => {
         url: apiUrl,
         data: {
           Action: 'List',
-          TenantFilter: tenantValue,
+          ...tenantScope(tenantValue),
           Type: selectedType,
         },
       },
@@ -141,7 +147,7 @@ const Page = () => {
         url: apiUrl,
         data: {
           Action: 'List',
-          TenantFilter: tenantValue,
+          ...tenantScope(tenantValue),
           Type: type,
         },
       },
@@ -266,50 +272,80 @@ const Page = () => {
   const isSyncable =
     Boolean(selectedType) && !NON_SYNCABLE_TYPES.includes(selectedType)
 
-  const syncConfirmText =
-    tenantValue === 'AllTenants' ? (
-      <Typography variant="body1">
-        Re-collect <strong>{selectedType}</strong> from Microsoft for{' '}
-        <strong>every tenant</strong> and write it back to the cache? This
-        queues one job per tenant and runs in the background.
-      </Typography>
-    ) : (
-      <Typography variant="body1">
-        Re-collect <strong>{selectedType}</strong> from Microsoft for{' '}
-        <strong>{tenantValue}</strong> and write it back to the cache? This runs
-        in the background; the grid refreshes when the queue finishes.
-      </Typography>
-    )
+  const syncConfirmText = isMultiTenant(tenantValue) ? (
+    <Typography variant="body1">
+      Re-collect <strong>{selectedType}</strong> from Microsoft for{' '}
+      <strong>every tenant</strong> and write it back to the cache? This queues
+      one job per tenant and runs in the background.
+    </Typography>
+  ) : (
+    <Typography variant="body1">
+      Re-collect <strong>{selectedType}</strong> from Microsoft for{' '}
+      <strong>{tenantValue}</strong> and write it back to the cache? This runs
+      in the background; the grid refreshes when the queue finishes.
+    </Typography>
+  )
 
-  const emptyConfirmText =
-    tenantValue === 'AllTenants' ? (
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
-        <WarningAmber color="warning" />
-        <Typography variant="body1">
-          Empty <strong>{selectedType}</strong> for <strong>AllTenants</strong>?
-          This deletes every row of that cache type across every tenant
-          partition, including count metadata. Data returns only after the next
-          cache sync. This cannot be undone.
-        </Typography>
-      </Stack>
-    ) : (
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
-        <WarningAmber color="warning" />
-        <Typography variant="body1">
-          Empty <strong>{selectedType}</strong> for{' '}
-          <strong>{tenantValue}</strong>? This deletes all rows for that cache
-          type on the tenant, including count metadata. Data returns only after
-          the next cache sync. This cannot be undone.
-        </Typography>
-      </Stack>
-    )
+  const emptyConfirmText = isMultiTenant(tenantValue) ? (
+    <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
+      <WarningAmber color="warning" />
+      <Typography variant="body1">
+        Empty <strong>{selectedType}</strong> for <strong>AllTenants</strong>?
+        This deletes every row of that cache type across every tenant partition,
+        including count metadata. Data returns only after the next cache sync.
+        This cannot be undone.
+      </Typography>
+    </Stack>
+  ) : (
+    <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
+      <WarningAmber color="warning" />
+      <Typography variant="body1">
+        Empty <strong>{selectedType}</strong> for <strong>{tenantValue}</strong>
+        ? This deletes all rows for that cache type on the tenant, including
+        count metadata. Data returns only after the next cache sync. This cannot
+        be undone.
+      </Typography>
+    </Stack>
+  )
 
   return (
     <Container maxWidth={false} sx={{ width: '100%' }}>
       <CippHead title={pageTitle} noTenant={true} />
-      <Typography variant="h4" gutterBottom>
-        {pageTitle}
-      </Typography>
+      <Stack
+        direction="row"
+        spacing={1}
+        sx={{ alignItems: 'center', justifyContent: 'space-between', mb: 1 }}
+      >
+        <Typography variant="h4">{pageTitle}</Typography>
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+          <CippQueueTracker
+            queueId={refreshAllQueueId}
+            queryKey="CIPPDBCacheRefreshAll"
+            title="Full Cache Refresh"
+            onQueueComplete={() => {
+              setRefreshAllActive(false)
+              handleLoad()
+            }}
+          />
+          <Button
+            variant="contained"
+            size="small"
+            disabled={refreshAllActive}
+            onClick={refreshAllDialog.handleOpen}
+            startIcon={
+              refreshAllActive ? (
+                <CircularProgress size={16} color="inherit" />
+              ) : (
+                <SvgIcon fontSize="small">
+                  <CippIcons.CloudSync />
+                </SvgIcon>
+              )
+            }
+          >
+            {refreshAllActive ? 'Refreshing All Caches' : 'Refresh All Caches'}
+          </Button>
+        </Stack>
+      </Stack>
       <Alert severity="warning" sx={{ mb: 2 }}>
         SuperAdmin tool for browsing and clearing CIPPDB reporting cache
         collections. Deletes are permanent until the next nightly or manual
@@ -421,7 +457,7 @@ const Page = () => {
                           data: {
                             Action: 'Remove',
                             Type: selectedType,
-                            TenantFilter: tenantValue,
+                            ...tenantScope(tenantValue),
                             Rows: rows.map((r) => ({
                               CIPPPartitionKey: r.CIPPPartitionKey,
                               CIPPRowKey: r.CIPPRowKey,
@@ -474,6 +510,37 @@ const Page = () => {
       />
 
       <CippApiDialog
+        title="Refresh All Caches"
+        createDialog={refreshAllDialog}
+        fields={[]}
+        api={{
+          url: apiUrl,
+          confirmText: (
+            <Typography variant="body1">
+              Re-collect <strong>every cache type</strong> for{' '}
+              <strong>every tenant</strong> now? This is the same refresh that
+              runs every night. It runs in the background at low priority so
+              other work in CIPP goes first, and each tenant runs at most two
+              collections at a time. A large estate can take several hours. If a
+              refresh is already running, nothing new is started.
+            </Typography>
+          ),
+          type: 'POST',
+          // Not the header tenant: a tenant group selection would be refused by this endpoint
+          customDataformatter: () => ({
+            Action: 'RefreshAll',
+            TenantFilter: 'AllTenants',
+          }),
+          onSuccess: (result) => {
+            if (result?.Metadata?.QueueId) {
+              setRefreshAllQueueId(result.Metadata.QueueId)
+              setRefreshAllActive(true)
+            }
+          },
+        }}
+      />
+
+      <CippApiDialog
         title="Empty Cache"
         createDialog={emptyDialog}
         fields={[]}
@@ -484,7 +551,7 @@ const Page = () => {
           dataFunction: () => ({
             Action: 'Empty',
             Type: selectedType,
-            TenantFilter: tenantValue,
+            ...tenantScope(tenantValue),
           }),
           onSuccess: () => {
             // Invalidate any in-flight List so it cannot repopulate the grid after Empty.
@@ -498,6 +565,8 @@ const Page = () => {
   )
 }
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>
+Page.getLayout = (page) => (
+  <DashboardLayout tenantGroupSupport={true}>{page}</DashboardLayout>
+)
 
 export default Page

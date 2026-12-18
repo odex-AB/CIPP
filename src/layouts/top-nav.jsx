@@ -16,6 +16,7 @@ import {
   List,
   ListItem,
   ListItemText,
+  ListSubheader,
   Typography,
 } from '@mui/material'
 import { useTheme } from '@mui/material/styles'
@@ -32,13 +33,14 @@ import { useDialog } from '../hooks/use-dialog'
 import { CippUniversalSearchV2 } from '../components/CippCards/CippUniversalSearchV2'
 import { CippOffCanvas } from '../components/CippComponents/CippOffCanvas'
 import { CippLicenseDetailsDrawer } from '../components/CippComponents/CippLicenseDetailsDrawer'
+import { CippBitlockerKeySearch } from '../components/CippComponents/CippBitlockerKeySearch'
 import { BANNER_HEIGHT_VAR, SAFE_AREA_TOP_OFFSET, TOP_NAV_HEIGHT } from './constants'
 
 export const TopNav = (props) => {
   const universalSearchDialog = useDialog()
   const { onNavOpen } = props
   const settings = useSettings()
-  const { bookmarks, setBookmarks } = useUserBookmarks()
+  const { bookmarks, setBookmarks, orgBookmarkGroups } = useUserBookmarks()
   // same gate as the side nav in layouts/index.js, the hamburger below is the drawer's only opener
   const navCollapsed = useIsMobileLayout()
   const showPopoverBookmarks = settings.bookmarkPopover === true
@@ -68,6 +70,8 @@ export const TopNav = (props) => {
   const [universalSearchKey, setUniversalSearchKey] = useState(0)
   const [licenseDrawerVisible, setLicenseDrawerVisible] = useState(false)
   const [licenseDrawerData, setLicenseDrawerData] = useState(null)
+  const [bitlockerDrawerVisible, setBitlockerDrawerVisible] = useState(false)
+  const [bitlockerDrawerData, setBitlockerDrawerData] = useState({ searchTerm: '', searchType: 'keyId' })
   const [universalSearchDefaultType, setUniversalSearchDefaultType] = useState('Users')
   const itemRefs = useRef({})
   const touchDragRef = useRef({ startIdx: null, overIdx: null })
@@ -467,12 +471,35 @@ export const TopNav = (props) => {
                     </Typography>
                   </ListItem>
                   <Divider />
+                  {orgBookmarkGroups.map((group) => (
+                    <Box component="li" key={group.name} sx={{ listStyle: 'none' }}>
+                      <List disablePadding subheader={<ListSubheader disableSticky sx={{ lineHeight: '32px' }}>{group.name}</ListSubheader>}>
+                        {group.bookmarks.map((bookmark) => (
+                          <ListItem key={bookmark.path} sx={{ color: 'text.primary' }}>
+                            <Box
+                              component={NextLink}
+                              href={bookmark.path}
+                              onClick={() => handleBookmarkClose()}
+                              sx={{ textDecoration: 'none', color: 'inherit', flexGrow: 1 }}
+                            >
+                              <Typography variant="body2">{bookmark.label}</Typography>
+                            </Box>
+                          </ListItem>
+                        ))}
+                      </List>
+                    </Box>
+                  ))}
+                  {orgBookmarkGroups.length > 0 && displayBookmarks.length > 0 && (
+                    <ListSubheader disableSticky sx={{ lineHeight: '32px' }}>My bookmarks</ListSubheader>
+                  )}
                   {displayBookmarks.length === 0 ? (
+                    orgBookmarkGroups.length > 0 ? null : (
                     <ListItem>
                       <ListItemText
                         primary={<Typography variant="body2">No bookmarks added yet</Typography>}
                       />
                     </ListItem>
+                    )
                   ) : (
                     displayBookmarks.map((bookmark, idx) => (
                       <ListItem
@@ -733,6 +760,10 @@ export const TopNav = (props) => {
                     setLicenseDrawerData(licenseData)
                     setLicenseDrawerVisible(true)
                   }}
+                  onBitlockerSelect={(bitlockerData) => {
+                    setBitlockerDrawerData(bitlockerData)
+                    setBitlockerDrawerVisible(true)
+                  }}
                 />
               </Box>
             </DialogContent>
@@ -745,6 +776,19 @@ export const TopNav = (props) => {
             contentPadding={0}
           >
             <CippLicenseDetailsDrawer data={licenseDrawerData} />
+          </CippOffCanvas>
+          <CippOffCanvas
+            title="BitLocker Key Details"
+            visible={bitlockerDrawerVisible}
+            onClose={() => setBitlockerDrawerVisible(false)}
+            size="xl"
+            contentPadding={0}
+          >
+            <CippBitlockerKeySearch
+              initialSearchTerm={bitlockerDrawerData.searchTerm}
+              initialSearchType={bitlockerDrawerData.searchType}
+              autoSearch={true}
+            />
           </CippOffCanvas>
           <NotificationsPopover />
           <AccountPopover

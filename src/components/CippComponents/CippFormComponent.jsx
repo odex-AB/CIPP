@@ -25,7 +25,6 @@ import get from "lodash/get";
 import dynamic from "next/dynamic";
 import { CippDataTable } from "../CippTable/CippDataTable";
 import React from "react";
-import { Stack } from "@mui/system";
 import countryList from "../../data/countryList";
 import languageList from "../../data/languageList";
 import GDAPRoles from "../../data/GDAPRoles";
@@ -42,6 +41,19 @@ const languageCodeOptions = Object.values(
     const code = entry.tag?.split("-")[0]?.toLowerCase();
     if (code && code.length === 2 && !acc[code]) {
       acc[code] = { label: `${entry.language} (${code})`, value: code };
+    }
+    return acc;
+  }, {}),
+).sort((a, b) => a.label.localeCompare(b.label));
+
+// Locale tags from languageList.json (e.g. "en-GB").
+const localeOptions = Object.values(
+  languageList.reduce((acc, entry) => {
+    if (entry.tag && !acc[entry.tag]) {
+      acc[entry.tag] = {
+        label: `${entry.language} (${entry["Geographic area"]}) – ${entry.tag}`,
+        value: entry.tag,
+      };
     }
     return acc;
   }, {}),
@@ -514,12 +526,16 @@ export const CippFormComponent = (props) => {
               name={convertedName}
               control={formControl.control}
               defaultValue={defaultValue || false}
+              rules={validators}
               render={({ field }) =>
                 renderSwitchWithLabel(
                   <Switch
-                    checked={Boolean(field.value)}
                     {...omitFullWidth(other)}
-                    {...formControl.register(convertedName, { ...validators })}
+                    name={field.name}
+                    inputRef={field.ref}
+                    checked={Boolean(field.value)}
+                    onChange={(event) => field.onChange(event.target.checked)}
+                    onBlur={field.onBlur}
                   />,
                 )
               }
@@ -562,18 +578,14 @@ export const CippFormComponent = (props) => {
       return (
         <>
           <FormControl>
-            <FormLabel>
-              <Stack>
-                {label}
-                {helperText && (
-                  <Typography variant="subtitle3" sx={{
-                    color: "text.secondary"
-                  }}>
-                    {helperText}
-                  </Typography>
-                )}
-              </Stack>
-            </FormLabel>
+            <FormLabel>{label}</FormLabel>
+            {helperText && (
+              <Typography variant="subtitle3" sx={{
+                color: "text.secondary"
+              }}>
+                {helperText}
+              </Typography>
+            )}
             <Controller
               name={convertedName}
               control={formControl.control}
@@ -664,6 +676,15 @@ export const CippFormComponent = (props) => {
       return renderAutoCompleteField({
         ...other,
         options: countryCodeOptions,
+        multiple: false,
+        creatable: false,
+      });
+
+    // Single locale tag (e.g. "en-GB").
+    case "LocaleSelect":
+      return renderAutoCompleteField({
+        ...other,
+        options: localeOptions,
         multiple: false,
         creatable: false,
       });
@@ -904,7 +925,7 @@ export const CippFormComponent = (props) => {
                     id={`file-input-${convertedName}`}
                     type="file"
                     sx={{ display: "none" }}
-                    slotProps={{ input: { ...other } }}
+                    slotProps={{ input: { ...other, onChange: undefined } }}
                     onChange={(e) => {
                       const file = e.target.files[0];
                       field.onChange(file);

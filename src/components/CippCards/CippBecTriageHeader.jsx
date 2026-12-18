@@ -9,11 +9,14 @@ import { BECRemediationReportButton } from '../BECRemediationReportButton'
 import { CippBecContainmentDrawer } from '../CippComponents/CippBecContainmentDrawer'
 import { CippBecIPReviewDrawer } from '../CippComponents/CippBecIPReviewDrawer'
 import { CippBecEvidenceExportButton } from '../CippComponents/CippBecEvidenceExportButton'
+import { CippBecWindowSelect } from '../CippComponents/CippBecWindowSelect'
 import {
   becLevelColor,
   becFindingFlags,
   BEC_SIGNAL_GROUP,
   becSkippedChecks,
+  becWindowLabel,
+  becWindowRequest,
 } from '../../utils/bec-objectives'
 
 // The completed-case triage header: the verdict, why it fired, and what to do — before any
@@ -26,10 +29,14 @@ export const CippBecTriageHeader = ({
   caseId,
   onStartNew,
   startPending = false,
+  runWindow,
+  onRunWindowChange,
   onJumpToGroup,
   // When the user has more than one run, the case page passes the case switcher here so it takes the
   // header's title spot (in place of the static name/case); otherwise the name and case id show.
   caseSelector,
+  // Refreshed when a review or containment run finishes, e.g. the run list's score and level.
+  relatedQueryKeys = [],
 }) => {
   const score = becData?.Score
   const applied = useMemo(
@@ -85,6 +92,11 @@ export const CippBecTriageHeader = ({
   // Checks that couldn't run (missing licence/permission) — surfaced so the score isn't read as a
   // clean bill of health when evidence was simply unavailable.
   const skipped = becData ? becSkippedChecks(becData) : []
+  // a custom range cannot start until it has a start
+  const windowReady =
+    !onRunWindowChange ||
+    becWindowRequest(runWindow?.value, runWindow?.start, runWindow?.end) !==
+      null
 
   return (
     <CippButtonCard
@@ -93,18 +105,18 @@ export const CippBecTriageHeader = ({
         <Stack
           direction="row"
           spacing={2}
-          alignItems="center"
-          justifyContent="space-between"
-          flexWrap="wrap"
           useFlexGap
+          sx={{
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+          }}
         >
           <Stack
             direction="row"
             spacing={1.5}
-            alignItems="center"
-            flexWrap="wrap"
             useFlexGap
-            sx={{ minWidth: 0 }}
+            sx={{ alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}
           >
             {caseSelector ? (
               <Box sx={{ minWidth: 320 }}>{caseSelector}</Box>
@@ -128,6 +140,19 @@ export const CippBecTriageHeader = ({
                 label={`${score.Level} · ${score.Value}`}
               />
             )}
+            {becData && (
+              <Chip
+                variant="outlined"
+                label={`Analysis window: ${becWindowLabel(becData).label}`}
+              />
+            )}
+            {becData?.AnalysisWindowNote && (
+              <Chip
+                color="warning"
+                variant="outlined"
+                label={becData.AnalysisWindowNote}
+              />
+            )}
           </Stack>
         </Stack>
       }
@@ -135,18 +160,15 @@ export const CippBecTriageHeader = ({
         // One row of same-size actions. The evidence-export button shows its result (and the ZIP SHA)
         // in a popover anchored to itself rather than an inline panel, so it sits here beside the others
         // without stretching the row.
-        <Stack
-          direction="row"
-          spacing={1}
-          flexWrap="wrap"
-          useFlexGap
-          alignItems="center"
+        <CippBecWindowSelect
+          value={runWindow}
+          onChange={onRunWindowChange}
+          disabled={startPending}
         >
           <Button
-            size="small"
             variant="contained"
             onClick={() => onStartNew()}
-            disabled={startPending}
+            disabled={startPending || !windowReady}
             startIcon={
               <SvgIcon fontSize="small">
                 <CippIcons.TravelExplore />
@@ -160,6 +182,7 @@ export const CippBecTriageHeader = ({
               tenantFilter={tenantFilter}
               caseId={caseId}
               becData={becData}
+              relatedQueryKeys={relatedQueryKeys}
             />
           )}
           {becData && (
@@ -169,6 +192,7 @@ export const CippBecTriageHeader = ({
               tenantFilter={tenantFilter}
               caseId={caseId}
               becData={becData}
+              relatedQueryKeys={relatedQueryKeys}
               buttonText="Contain user"
             />
           )}
@@ -176,7 +200,7 @@ export const CippBecTriageHeader = ({
             <BECRemediationReportButton
               userData={userData}
               becData={becData}
-              tenantName={tenantFilter}
+              tenantFilter={tenantFilter}
             />
           )}
           {becData && caseId && (
@@ -188,7 +212,7 @@ export const CippBecTriageHeader = ({
               tenantName={tenantFilter}
             />
           )}
-        </Stack>
+        </CippBecWindowSelect>
       }
     >
       <Grid container spacing={2}>
@@ -207,7 +231,7 @@ export const CippBecTriageHeader = ({
             <Typography
               variant="h3"
               color={`${lvlColor}.main`}
-              lineHeight={1.1}
+              sx={{ lineHeight: 1.1 }}
             >
               {score?.Value ?? '—'}
             </Typography>
@@ -217,7 +241,7 @@ export const CippBecTriageHeader = ({
             <Typography
               variant="caption"
               color="text.secondary"
-              display="block"
+              sx={{ display: 'block' }}
             >
               High ≥ {score?.Thresholds?.High} · Medium ≥{' '}
               {score?.Thresholds?.Medium}

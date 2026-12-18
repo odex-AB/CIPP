@@ -2,6 +2,7 @@ import { Layout as DashboardLayout } from "../../../../../layouts/index";
 import { CippIcons } from "../../../../../utils/icon-registry"
 import { CippTablePage } from "../../../../../components/CippComponents/CippTablePage.jsx";
 import { CippAddRoomDrawer } from "../../../../../components/CippComponents/CippAddRoomDrawer";
+import { CippBulkRoomDrawer } from "../../../../../components/CippComponents/CippBulkRoomDrawer";
 
 const Page = () => {
   const pageTitle = "Rooms";
@@ -17,10 +18,12 @@ const Page = () => {
       condition: (row) => !row.isDirSynced,
     },
     {
-      label: "Edit permissions",
+      label: "Exchange Settings",
       link: "/identity/administration/users/user/exchange?userId=[id]",
-      color: "info",
-      icon: <CippIcons.Key />,
+      pinned: true,
+      multiPost: false,
+      color: "success",
+      icon: <CippIcons.Mail />,
     },
     {
       label: "Block Sign In",
@@ -70,7 +73,12 @@ const Page = () => {
         "countryOrRegion",
         "hiddenFromAddressListsEnabled",
       ]}
-      cardButton={<CippAddRoomDrawer requiredPermissions={cardButtonPermissions} />}
+      cardButton={
+        <>
+          <CippAddRoomDrawer requiredPermissions={cardButtonPermissions} />
+          <CippBulkRoomDrawer requiredPermissions={cardButtonPermissions} />
+        </>
+      }
     />
   );
 };

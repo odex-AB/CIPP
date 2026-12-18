@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef, useEffect } from "react";
 import { ApiPostCall } from "../api/ApiCall";
 import { useSettings } from "./use-settings";
+import { isMultiTenant } from "../utils/tenant-selection";
 
 // Function to check if a string is a GUID
 const isGuid = (str) => {
@@ -44,13 +45,13 @@ const extractObjectIdFromPartnerUPN = (str) => {
 
   // Format 2: TenantName.onmicrosoft.com\tenant: <tenant-guid>, object: <object-guid>
   // For exchange format, use the partner tenant guid for resolution
+  // One character of the domain is enough: a leading [^\\]+ rescans the rest of the string from every position.
   const partnerTenantObjectRegex =
-    /([^\\]+\.onmicrosoft\.com)\\tenant:\s*([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}),\s*object:\s*([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})/gi;
+    /[^\\]\.onmicrosoft\.com\\tenant:\s*([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}),\s*object:\s*([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})/gi;
 
   while ((match = partnerTenantObjectRegex.exec(str)) !== null) {
-    const customerTenantDomain = match[1]; // This is the customer tenant domain
-    const partnerTenantGuid = match[2]; // This is the partner tenant guid - use this for resolution
-    const objectGuid = match[3]; // This is the object to resolve
+    const partnerTenantGuid = match[1]; // This is the partner tenant guid - use this for resolution
+    const objectGuid = match[2]; // This is the object to resolve
 
     // Use the partner tenant GUID for resolution
     matches.push({ guid: objectGuid, tenantDomain: partnerTenantGuid });
@@ -401,7 +402,8 @@ export const useGuidResolver = (manualTenant = null) => {
       const { guidsSet, partnerGuidsMap } = findGuids(objectToScan);
 
       // Handle regular GUIDs (current tenant) - these should NOT include partner tenant GUIDs
-      if (guidsSet.size > 0) {
+      // AllTenants is not a directory to look GUIDs up in.
+      if (guidsSet.size > 0 && activeTenant && !isMultiTenant(activeTenant)) {
         const guidsArray = Array.from(guidsSet);
         const notResolvedGuids = guidsArray.filter(
           (guid) => !guidMapping[guid] && !notFoundGuidsRef.current.has(guid)

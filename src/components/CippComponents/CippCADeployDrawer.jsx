@@ -67,7 +67,7 @@ export const CippCADeployDrawer = ({
 
   const deployPolicy = ApiPostCall({
     urlFromData: true,
-    relatedQueryKeys: ['CATemplates', `Conditional Access Policies - ${tenantFilter}`],
+    relatedQueryKeys: ['CATemplates', 'Conditional Access Policies*'],
   })
 
   const handleSubmit = () => {
@@ -75,7 +75,7 @@ export const CippCADeployDrawer = ({
     console.log('Submitting CA form data:', formData)
     deployPolicy.mutate({
       url: '/api/AddCAPolicy',
-      relatedQueryKeys: ['CATemplates', 'Conditional Access Policies'],
+      relatedQueryKeys: ['CATemplates', 'Conditional Access Policies*'],
       data: { ...formData },
     })
   }
@@ -115,9 +115,9 @@ export const CippCADeployDrawer = ({
                 variant="contained"
                 color="primary"
                 onClick={handleSubmit}
-                disabled={deployPolicy.isLoading}
+                disabled={deployPolicy.isPending}
               >
-                {deployPolicy.isLoading
+                {deployPolicy.isPending
                   ? 'Deploying...'
                   : deployPolicy.isSuccess
                     ? 'Redeploy Policy'

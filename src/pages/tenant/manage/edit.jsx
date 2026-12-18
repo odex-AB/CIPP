@@ -17,6 +17,7 @@ import {
   SvgIcon,
   IconButton,
   Chip,
+  Alert,
 } from '@mui/material'
 import { Grid } from '@mui/system'
 import { CippPropertyListCard } from '../../../components/CippCards/CippPropertyListCard'
@@ -29,6 +30,7 @@ import { useSettings } from '../../../hooks/use-settings'
 import { CippDataTable } from '../../../components/CippTable/CippDataTable'
 import tabOptions from './tabOptions.json'
 import { CippHead } from '../../../components/CippComponents/CippHead'
+import { isMultiTenant } from '../../../utils/tenant-selection'
 
 const Page = () => {
   const router = useRouter()
@@ -48,13 +50,22 @@ const Page = () => {
   const [groupTableData, setGroupTableData] = useState([])
 
   const allGroups = ApiGetCall({
-    url: '/api/ListTenantGroups',
-    queryKey: 'AllTenantGroups',
+    url: '/api/ListTenantGroups?MembershipPicker=true',
+    queryKey: 'TenantGroupMembershipPicker',
   })
+
+  // The API decides which groups this user may change; these only explain its answer
+  const groupMembership = (group) =>
+    group?.GroupType === 'dynamic'
+      ? 'Set by the group rules'
+      : group?.MembershipLocked
+        ? 'Locked: scopes a custom role'
+        : 'Can be changed here'
+  const hasLockedGroups = (allGroups.data?.Results || []).some((g) => g.MembershipLocked)
 
   const handleAddGroup = () => {
     const selected = formControl.getValues('selectedGroup')
-    if (!selected) return
+    if (!selected || selected.fixed) return
     if (groupTableData.find((g) => g.Id === selected.value)) return
     const full = (allGroups.data?.Results || []).find((g) => g.Id === selected.value)
     setGroupTableData([
@@ -64,6 +75,7 @@ const Page = () => {
         Name: selected.label,
         Description: full?.Description || '',
         GroupType: 'static',
+        Membership: groupMembership(full),
       },
     ])
     formControl.setValue('selectedGroup', null)
@@ -91,6 +103,12 @@ const Page = () => {
     relatedQueryKeys: [`TenantProperties_${currentTenant}`, 'CustomVariables*'],
   })
 
+  const vacationFormControl = useForm({ mode: 'onChange' })
+  const updateVacationDefaults = ApiPostCall({
+    urlFromData: true,
+    relatedQueryKeys: [`TenantProperties_${currentTenant}`, 'ListTenants-notAllTenants'],
+  })
+
   const { isValid: isFormValid } = useFormState({ control: formControl.control })
   const { isValid: isOffboardingFormValid } = useFormState({
     control: offboardingFormControl.control,
@@ -98,15 +116,15 @@ const Page = () => {
 
   const tenantDetails = ApiGetCall({
     url:
-      currentTenant && currentTenant !== 'AllTenants'
+      currentTenant && !isMultiTenant(currentTenant)
         ? `/api/ListTenantDetails?tenantFilter=${currentTenant}`
         : null,
     queryKey:
-      currentTenant && currentTenant !== 'AllTenants' ? `TenantProperties_${currentTenant}` : null,
+      currentTenant && !isMultiTenant(currentTenant) ? `TenantProperties_${currentTenant}` : null,
   })
 
   useEffect(() => {
-    if (tenantDetails.isSuccess && tenantDetails.data && currentTenant !== 'AllTenants') {
+    if (tenantDetails.isSuccess && tenantDetails.data && !isMultiTenant(currentTenant)) {
       formControl.reset({
         customerId: currentTenant,
         Alias: tenantDetails?.data?.customProperties?.Alias ?? '',
@@ -123,6 +141,8 @@ const Page = () => {
             Name: g.Name,
             Description: full?.Description || '',
             GroupType: full?.GroupType || 'static',
+            MembershipLocked: full?.MembershipLocked === true,
+            Membership: groupMembership(full ?? g),
           }
         })
       )
@@ -132,6 +152,8 @@ const Page = () => {
       const defaultOffboardingValues = {
         ConvertToShared: false,
         RemoveGroups: false,
+        RemoveGroupOwnership: false,
+        RemoveRoles: false,
         HideFromGAL: false,
         RemoveLicenses: false,
         removeCalendarInvites: false,
@@ -168,6 +190,22 @@ const Page = () => {
       }
 
       offboardingFormControl.reset(offboardingDefaults)
+
+      let storedVacation = {}
+      try {
+        storedVacation = JSON.parse(tenantDetails.data?.customProperties?.VacationDefaults) || {}
+      } catch {
+        storedVacation = {}
+      }
+      vacationFormControl.reset({
+        vacationDefaults: {
+          PolicyId: [],
+          createTravelPolicy: false,
+          addUsageLocation: false,
+          excludeLocationAuditAlerts: false,
+          ...storedVacation,
+        },
+      })
     }
   }, [tenantDetails.isSuccess, tenantDetails.data, allGroups.data, currentTenant])
 
@@ -175,6 +213,8 @@ const Page = () => {
     const defaultOffboardingValues = {
       ConvertToShared: false,
       RemoveGroups: false,
+      RemoveGroupOwnership: false,
+      RemoveRoles: false,
       HideFromGAL: false,
       RemoveLicenses: false,
       removeCalendarInvites: false,
@@ -210,7 +250,7 @@ const Page = () => {
   const title = 'Manage Tenant'
 
   // Show message for AllTenants
-  if (currentTenant === 'AllTenants') {
+  if (isMultiTenant(currentTenant)) {
     return (
       <HeaderedTabbedLayout
         tabOptions={tabOptions}
@@ -362,6 +402,12 @@ const Page = () => {
                   <Typography variant="subtitle1" sx={{ mb: 2 }}>
                     Tenant Groups
                   </Typography>
+                  {hasLockedGroups && (
+                    <Alert severity="info" sx={{ mb: 2 }}>
+                      Groups used to scope a custom role can only be changed by an administrator.
+                      You can add this tenant to any other static group, or remove it, here.
+                    </Alert>
+                  )}
                   <Stack direction="row" spacing={1} sx={{ mb: 2, alignItems: 'flex-end' }}>
                     <Box sx={{ flex: 1 }}>
                       <CippFormComponent
@@ -373,11 +419,18 @@ const Page = () => {
                         creatable={false}
                         options={(
                           allGroups.data?.Results?.filter(
-                            (g) =>
-                              g.GroupType !== 'dynamic' &&
-                              !groupTableData.find((t) => t.Id === g.Id)
+                            (g) => !groupTableData.find((t) => t.Id === g.Id)
                           ) || []
-                        ).map((g) => ({ label: g.Name, value: g.Id }))}
+                        ).map((g) => {
+                          const fixed = g.GroupType === 'dynamic' || g.MembershipLocked === true
+                          return {
+                            label: g.Name,
+                            value: g.Id,
+                            fixed,
+                            ...(fixed && { description: groupMembership(g) }),
+                          }
+                        })}
+                        getOptionDisabled={(option) => option.fixed === true}
                         isFetching={allGroups.isFetching}
                         disabled={tenantDetails.isFetching}
                       />
@@ -401,7 +454,7 @@ const Page = () => {
                     noCard={true}
                     data={groupTableData}
                     simple={false}
-                    simpleColumns={['Name', 'Description', 'GroupType']}
+                    simpleColumns={['Name', 'Description', 'GroupType', 'Membership']}
                     isFetching={allGroups.isFetching || tenantDetails.isFetching}
                     actions={[
                       {
@@ -409,7 +462,7 @@ const Page = () => {
                         icon: <CippIcons.Delete />,
                         confirmText: 'Remove this tenant from [Name]?',
                         customFunction: handleRemoveGroup,
-                        condition: (row) => row.GroupType !== 'dynamic',
+                        condition: (row) => row.GroupType !== 'dynamic' && !row.MembershipLocked,
                       },
                     ]}
                   />
@@ -419,7 +472,16 @@ const Page = () => {
             </CippButtonCard>
           </Grid>
 
-          {/* Second Row - Offboarding Defaults and Custom Variables */}
+          <Grid size={{ md: 12, xs: 12 }}>
+            <Card>
+              <CardContent sx={{ pb: 0 }}>
+                <Typography variant="h6">Custom Variables</Typography>
+              </CardContent>
+              <CippCustomVariables id={currentTenant} />
+            </Card>
+          </Grid>
+
+          {/* Second Row - Offboarding Defaults beside Vacation Defaults */}
           <Grid size={{ md: 6, xs: 12 }}>
             <CippButtonCard
               title="Tenant Offboarding Defaults"
@@ -462,6 +524,7 @@ const Page = () => {
                 <CippOffboardingDefaultSettings
                   formControl={offboardingFormControl}
                   title="Tenant Offboarding Defaults"
+                  tenantFilter={currentTenant}
                 />
 
                 <Box>
@@ -490,14 +553,87 @@ const Page = () => {
           </Grid>
 
           <Grid size={{ md: 6, xs: 12 }}>
-            <Card>
-              <CardContent>
-                <Typography variant="h6" sx={{ mb: 2 }}>
-                  Custom Variables
-                </Typography>
-              </CardContent>
-              <CippCustomVariables id={currentTenant} />
-            </Card>
+            <Stack spacing={3}>
+              <CippButtonCard
+                title="Tenant Vacation Defaults"
+                CardButton={
+                  <Button
+                    variant="contained"
+                    color="primary"
+                    startIcon={<CippIcons.Save />}
+                    onClick={vacationFormControl.handleSubmit((values) => {
+                      updateVacationDefaults.mutate({
+                        url: '/api/EditTenantVacationDefaults',
+                        data: {
+                          customerId: tenantDetails.data?.id || currentTenant,
+                          defaultDomainName: tenantDetails.data?.defaultDomainName || currentTenant,
+                          vacationDefaults: {
+                          ...values.vacationDefaults,
+                          // Store only what the wizard needs, not the full policy objects
+                          PolicyId: (values.vacationDefaults?.PolicyId || []).map((policy) => ({
+                            value: policy.value,
+                            label: policy.label,
+                          })),
+                        },
+                        },
+                      })
+                    })}
+                    disabled={updateVacationDefaults.isPending || tenantDetails.isFetching}
+                  >
+                    {updateVacationDefaults.isPending ? 'Saving...' : 'Save Changes'}
+                  </Button>
+                }
+                isFetching={tenantDetails.isFetching}
+              >
+                <Stack spacing={2}>
+                  <Typography variant="body2" sx={{
+                    color: "text.secondary"
+                  }}>
+                    Defaults the Vacation Mode wizard pre-fills for this tenant. They can be changed
+                    per vacation.
+                  </Typography>
+                  <CippFormComponent
+                    type="autoComplete"
+                    label="Conditional Access policies to exempt"
+                    name="vacationDefaults.PolicyId"
+                    api={{
+                      queryKey: `ListConditionalAccessPolicies-${currentTenant}`,
+                      url: '/api/ListGraphRequest',
+                      data: {
+                        tenantFilter: currentTenant,
+                        Endpoint: 'conditionalAccess/policies',
+                        AsApp: true,
+                      },
+                      dataKey: 'Results',
+                      labelField: (option) => `${option.displayName}`,
+                      valueField: 'id',
+                      showRefresh: true,
+                    }}
+                    multiple={true}
+                    formControl={vacationFormControl}
+                  />
+                  <CippFormComponent
+                    type="switch"
+                    name="vacationDefaults.createTravelPolicy"
+                    label="Create temporary travel policy by default"
+                    formControl={vacationFormControl}
+                  />
+                  <CippFormComponent
+                    type="switch"
+                    name="vacationDefaults.addUsageLocation"
+                    label="Add users' usage location to the travel destinations"
+                    formControl={vacationFormControl}
+                  />
+                  <CippFormComponent
+                    type="switch"
+                    name="vacationDefaults.excludeLocationAuditAlerts"
+                    label="Exclude users from location-based alerts by default"
+                    formControl={vacationFormControl}
+                  />
+                  <CippApiResults apiObject={updateVacationDefaults} />
+                </Stack>
+              </CippButtonCard>
+            </Stack>
           </Grid>
         </Grid>
       </Box>
@@ -505,6 +641,6 @@ const Page = () => {
   );
 }
 
-Page.getLayout = (page) => <DashboardLayout>{page}</DashboardLayout>
+Page.getLayout = (page) => <DashboardLayout usesTenant={false}>{page}</DashboardLayout>
 
 export default Page

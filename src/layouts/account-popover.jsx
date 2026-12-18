@@ -28,6 +28,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { usePathname } from "next/navigation";
 import { Divider } from "@mui/material";
 import { getHelpLinks, clearCippCache } from "../utils/help-links";
+import { clearPersistedQueries } from "../utils/query-persister";
+import { useSettings } from "../hooks/use-settings";
 
 export const AccountPopover = (props) => {
   const {
@@ -42,6 +44,7 @@ export const AccountPopover = (props) => {
   const pathname = usePathname();
   const mdDown = useMediaQuery((theme) => theme.breakpoints.down("md"));
   const navCollapsed = useIsMobileLayout();
+  const quickHelpDisabled = useSettings().disableQuickHelp === true;
   const popover = usePopover();
   const queryClient = useQueryClient();
   const { openReleaseNotes } = useReleaseNotes();
@@ -55,7 +58,7 @@ export const AccountPopover = (props) => {
   // Cache user photo with user-specific key
   const userPhoto = ApiGetCall({
     url: "/api/ListUserPhoto",
-    data: { UserID: userDetails },
+    data: { UserID: userDetails, Size: "small" },
     queryKey: `userPhoto-${userDetails}`,
     waiting: !!userDetails,
     staleTime: Infinity,
@@ -68,13 +71,14 @@ export const AccountPopover = (props) => {
   // through the standard confirm dialog, which also renders the API result.
   const refreshAccessDialog = useDialog();
 
-  const handleLogout = useCallback(() => {
+  const handleLogout = useCallback(async () => {
     const logoutUrl =
       "/.auth/logout?post_logout_redirect_uri=" + encodeURIComponent(paths.index);
     try {
       popover.handleClose();
-      // delete query cache and persisted data
+      // delete query cache and persisted data; a throttled save would not run before the page unloads
       queryClient.clear();
+      await clearPersistedQueries();
 
       router.push(logoutUrl);
     } catch (err) {
@@ -229,9 +233,9 @@ export const AccountPopover = (props) => {
               </ListItemIcon>
               <ListItemText primary="View release notes" />
             </ListItemButton>
-            {/* Mobile home for the help SpeedDial's destinations — its FAB corner belongs
-                to page actions there (the SpeedDial hides itself at the same threshold). */}
-            {navCollapsed && (
+            {/* Home for the help SpeedDial's destinations wherever it isn't shown: on mobile its
+                FAB corner belongs to page actions, and users can switch it off in preferences. */}
+            {(navCollapsed || quickHelpDisabled) && (
               <>
                 <Divider sx={{ my: 0.5 }} />
                 {getHelpLinks(pathname ?? "").map((link) => (
@@ -266,6 +270,43 @@ export const AccountPopover = (props) => {
                   </ListItemIcon>
                   <ListItemText primary="Clear Cache and Reload" />
                 </ListItemButton>
+                {quickHelpDisabled && !navCollapsed && (
+                  <>
+                    <ListItemButton
+                      onClick={() => {
+                        popover.handleClose();
+                        window.dispatchEvent(new CustomEvent("cipp-open-help-dialog", { detail: "supportBundle" }));
+                      }}
+                    >
+                      <ListItemIcon>
+                        <CippIcons.SupportAgent fontSize="small" />
+                      </ListItemIcon>
+                      <ListItemText primary="Generate Support File" />
+                    </ListItemButton>
+                    <ListItemButton
+                      onClick={() => {
+                        popover.handleClose();
+                        window.dispatchEvent(new CustomEvent("cipp-open-help-dialog", { detail: "tutorials" }));
+                      }}
+                    >
+                      <ListItemIcon>
+                        <CippIcons.School fontSize="small" />
+                      </ListItemIcon>
+                      <ListItemText primary="Tutorials" />
+                    </ListItemButton>
+                    <ListItemButton
+                      onClick={() => {
+                        popover.handleClose();
+                        router.push("/license");
+                      }}
+                    >
+                      <ListItemIcon>
+                        <CippIcons.Gavel fontSize="small" />
+                      </ListItemIcon>
+                      <ListItemText primary="License" />
+                    </ListItemButton>
+                  </>
+                )}
                 <Divider sx={{ my: 0.5 }} />
               </>
             )}

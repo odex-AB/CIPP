@@ -1,5 +1,5 @@
 import React from 'react'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 import { renderWithProviders } from '../../test-utils'
@@ -8,6 +8,7 @@ import { resetOverlayHistory } from '../../../src/utils/overlay-history'
 
 vi.mock('../../../src/api/ApiCall', async () => (await import('../../mocks/api-call')).apiCallMock())
 import { api, paginatedResult } from '../../mocks/api-call'
+import { ApiGetCallWithPagination } from '../../../src/api/ApiCall'
 
 // idle keeps static-data tables on their data prop; the nested result is re-wrapped per call like react-query's tracked copy, the memo'd toolbar needs it to see selection
 const nestedRows = [{ id: 'child-1', displayName: 'Jane Doe' }]
@@ -324,6 +325,41 @@ describe('CippDataTable', () => {
 
 // A card shows a title, subtitle and a few chips/details — on pages that never configured
 // an offCanvas the rest of the row used to be unreachable in card view.
+describe('CippDataTable display toggles', () => {
+  it('keeps a column the user hid when the exact dates preference flips', async () => {
+    const { SettingsContext } = await import('../../../src/contexts/settings-context')
+    const { settingsWith } = await import('../../test-utils')
+    const user = userEvent.setup()
+    const datedData = basicData.map((row) => ({ ...row, createdDateTime: '2026-10-08T01:02:03Z' }))
+    const Harness = () => {
+      const [absoluteDates, setAbsoluteDates] = React.useState(false)
+      return (
+        <SettingsContext.Provider value={settingsWith({ absoluteDates })}>
+          <button onClick={() => setAbsoluteDates(true)}>flip dates</button>
+          <CippDataTable
+            data={datedData}
+            simpleColumns={['displayName', 'department', 'createdDateTime']}
+            maxHeightOffset="100px"
+          />
+        </SettingsContext.Provider>
+      )
+    }
+    renderWithProviders(<Harness />)
+    await screen.findByText('1-3 of 3')
+    // jsdom renders no virtualised cells, so the Columns menu checkbox stands in for the column
+    const department = () =>
+      within(screen.getByRole('menuitem', { name: 'Department' })).getByRole('checkbox')
+
+    await user.click(screen.getByRole('button', { name: 'Columns' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Department' }))
+    await waitFor(() => expect(department()).not.toBeChecked())
+
+    fireEvent.click(screen.getByRole('button', { name: 'flip dates', hidden: true }))
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(department()).not.toBeChecked()
+  }, 20000)
+})
+
 describe('CippDataTable card view without an offCanvas', () => {
   const wideData = [
     {
@@ -1093,5 +1129,126 @@ describe('CippDataTable preset filterFn overrides', () => {
     await waitFor(() => {
       expect(screen.getByText('1-3 of 3')).toBeInTheDocument()
     })
+  }, 30000)
+})
+
+describe('CippDataTable AllTenants Graph paging', () => {
+  const sentData = (data) => {
+    ApiGetCallWithPagination.mockClear()
+    renderWithProviders(<CippDataTable api={{ url: '/api/ListGraphRequest', data }} noCard />)
+    return ApiGetCallWithPagination.mock.calls.find(([opts]) => opts.url === '/api/ListGraphRequest')[0]
+      .data
+  }
+
+  it('pages AllTenants Graph cache reads', () => {
+    expect(sentData({ tenantFilter: 'AllTenants', Endpoint: 'servicePrincipals' }).manualPagination).toBe(
+      true
+    )
+  })
+
+  it('leaves single-tenant reads alone', () => {
+    expect(
+      sentData({ tenantFilter: 'contoso.com', Endpoint: 'servicePrincipals' }).manualPagination
+    ).toBeUndefined()
+  })
+
+  it('pages AllTenants reads even when the request asks not to', () => {
+    expect(
+      sentData({ tenantFilter: 'AllTenants', Endpoint: 'servicePrincipals', manualPagination: false })
+        .manualPagination
+    ).toBe(true)
+  })
+})
+
+describe('CippDataTable streamed pages', () => {
+  const page = (from, count, nextLink) => ({
+    Results: Array.from({ length: count }, (_, i) => ({ displayName: `User ${from + i}` })),
+    Metadata: nextLink ? { nextLink } : {},
+  })
+  const first = page(0, 4, 'p2')
+  const second = page(4, 1, 'p3')
+  const third = page(5, 3)
+  let stages
+  let stage
+
+  function Streaming() {
+    const [, rerender] = React.useReducer((n) => n + 1, 0)
+    return (
+      <>
+        <button
+          onClick={() => {
+            stage++
+            rerender()
+          }}
+        >
+          load page
+        </button>
+        <CippDataTable
+          api={{ url: '/api/StreamTest', dataKey: 'Results' }}
+          queryKey="StreamTest"
+          simpleColumns={['displayName']}
+          maxHeightOffset="100px"
+        />
+      </>
+    )
+  }
+
+  const renderStreaming = async (stageResults) => {
+    stages = stageResults
+    stage = 0
+    const routed = api.paginated
+    api.paginated = (opts) => (opts?.url === '/api/StreamTest' ? stages[stage] : routed(opts))
+    renderWithProviders(<Streaming />)
+    await screen.findByText('1-4 of 4')
+    return () => (api.paginated = routed)
+  }
+
+  it('holds a page back until the rows grow by half, and always shows the last page', async () => {
+    const user = userEvent.setup()
+    const restore = await renderStreaming([
+      paginatedResult([], { data: { pages: [first] }, hasNextPage: true }),
+      paginatedResult([], { data: { pages: [first, second] }, hasNextPage: true }),
+      paginatedResult([], { data: { pages: [first, second, third] }, hasNextPage: false }),
+    ])
+    try {
+      await user.click(screen.getByRole('button', { name: 'load page' }))
+      expect(screen.getByText('1-4 of 4')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'load page' }))
+      await screen.findByText('1-8 of 8')
+    } finally {
+      restore()
+    }
+  }, 30000)
+
+  it('shows the first page of a new load at once, even within half of the old row count', async () => {
+    const user = userEvent.setup()
+    const restore = await renderStreaming([
+      paginatedResult([], { data: { pages: [first] }, hasNextPage: false }),
+      paginatedResult([], { data: { pages: [page(100, 5, 'p2')] }, hasNextPage: true }),
+    ])
+    try {
+      await user.click(screen.getByRole('button', { name: 'load page' }))
+      await screen.findByText('1-5 of 5')
+    } finally {
+      restore()
+    }
+  }, 30000)
+
+  it('shows the held-back rows when the next page fails', async () => {
+    const user = userEvent.setup()
+    const restore = await renderStreaming([
+      paginatedResult([], { data: { pages: [first] }, hasNextPage: true }),
+      paginatedResult([], {
+        data: { pages: [first, second] },
+        hasNextPage: true,
+        isFetchNextPageError: true,
+      }),
+    ])
+    try {
+      await user.click(screen.getByRole('button', { name: 'load page' }))
+      await screen.findByText('1-5 of 5')
+    } finally {
+      restore()
+    }
   }, 30000)
 })
